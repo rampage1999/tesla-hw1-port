@@ -132,7 +132,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
 
     a_curve = self._update_curve_brake(sm, v_ego, reset_state, long_control_off)
     if a_curve < 0.0:
-      candidates.append((a_curve, LongitudinalPlanSource.sccVision, False))
+      candidates.append((a_curve, LongitudinalPlanSource.curveSpeed, False))
 
     if self.curve_arbiter is not None:
       named = [(self._candidate_name(source), a) for a, source, _ in candidates]
@@ -181,7 +181,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
   def _candidate_name(source):
     if source == LongitudinalPlanSource.cruise:
       return "cruise"
-    if source == LongitudinalPlanSource.sccVision:
+    if source == LongitudinalPlanSource.curveSpeed:
       return "curve"
     if source == LongitudinalPlanSource.e2e:
       return "e2e"
@@ -191,7 +191,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     if winner == "cruise":
       return LongitudinalPlanSource.cruise
     if winner == "curve":
-      return LongitudinalPlanSource.sccVision
+      return LongitudinalPlanSource.curveSpeed
     if winner == "e2e":
       return LongitudinalPlanSource.e2e
     return self.mpc.source
