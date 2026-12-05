@@ -30,6 +30,15 @@ def logging(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started and run
 
 def ublox_available() -> bool:
+  # comma four (mici) uses the Quectel EG916Q-GL modem for GNSS. On AGNOS /persist is a
+  # read-only squashfs, so the factory use-quectel-gps flag can be missing -> detect the
+  # hardware directly instead of relying on the flag alone.
+  try:
+    with open('/proc/device-tree/model', 'rb') as f:
+      if b'mici' in f.read():
+        return False
+  except OSError:
+    pass
   return os.path.exists('/dev/ttyHS0') and not os.path.exists('/persist/comma/use-quectel-gps')
 
 def ublox(started: bool, params: Params, CP: car.CarParams) -> bool:

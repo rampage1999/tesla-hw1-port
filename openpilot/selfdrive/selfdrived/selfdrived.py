@@ -150,7 +150,9 @@ class SelfdriveD:
     self.state_machine = StateMachine()
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
-    self.ignored_processes = {'mapd', }
+    # qcomgpsd cannot init the EG916Q-GL diag stream on this unit (HDLC/CRC mismatch);
+    # it dies at startup and would otherwise raise processNotRunning -> NO_ENTRY.
+    self.ignored_processes = {'mapd', 'qcomgpsd'}
 
     # Determine startup event
     is_remote = build_metadata.openpilot.comma_remote or build_metadata.openpilot.sunnypilot_remote
