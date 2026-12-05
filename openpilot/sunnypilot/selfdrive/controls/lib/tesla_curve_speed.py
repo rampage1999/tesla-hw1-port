@@ -595,8 +595,14 @@ class TeslaCurveSpeedController:
 
     path = model_path(sm["modelV2"]) if _service_ok(sm, "modelV2") else None
     fresh = path is not None and _service_ok(sm, "carState") and math.isfinite(v_ego) and math.isfinite(v_cruise)
-    if reset_state or not self.enabled_toggle or not fresh or v_cruise <= 0.0:
+    if not self.enabled_toggle or not fresh or v_cruise <= 0.0:
       return self._inactive(v_cruise, reset_state)
+    # reset_state is True on every manual frame for cars with openpilot longitudinal
+    # control (longControlState==off while the driver is manual). Bail there only for
+    # the speed-cap/brake output; still run the learning pipeline below so CSC can
+    # collect curvature samples during manual driving. Without this, learning never
+    # triggers on this platform because reset_state is always True when manual.
+    learn_only = reset_state
 
     t, x, v, yaw = path
     CS = sm["carState"]
@@ -629,6 +635,20 @@ class TeslaCurveSpeedController:
 
     self.csc.log_data(v_ego, tracking_lead, engaged, detected, blinker, lateral_acceleration, self.road_curvature)
     self.training = self.csc.enable_training
+
+    # Learning ran above regardless of reset_state. When reset_state is set (manual
+    # driving on a longitudinal-control car), return neutral: no cap, no brake.
+    if learn_only:
+      self.active = False
+      self.controlling = False
+      self.valid = True
+      self.target = v_cruise
+      self.v_cruise_out = v_cruise
+      self._hold_s = 0.0
+      self._last_target = 0.0
+      self.csc.target_set = False
+      self.a_brake = self.brake.update(False, v_ego, t, x, v, yaw) if self.brake is not None else 0.0
+      return v_cruise
 
     # Learning and curvature tracking continue while the driver is manual; only the
     # speed cap and brake are gated on openpilot longitudinal being active.

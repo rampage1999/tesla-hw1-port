@@ -177,3 +177,27 @@ def test_facade_toggle_off_leaves_cruise_alone():
   controller.enabled_toggle = False
   assert controller.update(_fake_sm(), 20.0, 25.0) == 25.0
   assert controller.a_brake == 0.0
+
+
+def test_facade_learns_on_manual_frames_despite_reset_state():
+  # Regression: on cars with openpilot longitudinal control, reset_state is True on
+  # every manual frame (longControlState==off). Learning must still run so CSC can
+  # collect curvature samples, while the speed cap / brake stay neutral.
+  store = FakeStore({csc.TOGGLE: True})
+  controller = csc.TeslaCurveSpeedController(types.SimpleNamespace(brand="tesla", carFingerprint="TESLA_MODEL_S_HW1",
+                                                                   openpilotLongitudinalControl=True),
+                                             store=store, supported=True)
+  controller.enabled_toggle = True
+  v_out = 20.0
+  # Manual (selfdriveState.enabled=False), in a curve, above cruising speed, reset_state=True.
+  for _ in range(int(csc.PLANNER_TIME / csc.DT_MDL) + 5):
+    v_out = controller.update(_fake_sm(v_ego=20.0, curvature=0.02, enabled=False), 20.0, 25.0, reset_state=True)
+  # Neutral output: no cap, no brake while merely learning.
+  assert v_out == 25.0
+  assert controller.a_brake == 0.0
+  assert not controller.controlling
+  # Learning happened: curvature samples were collected and persisted.
+  assert controller.csc.curvature_data, "no curvature samples learned on manual frames"
+  controller.csc.persist()
+  assert store.data.get("CurvatureData")
+  assert float(store.data["CalibrationProgress"]) > 0.0
