@@ -51,7 +51,7 @@ class LongitudinalPlannerSP:
                              if CP.brand == "tesla" and CP.carFingerprint in TESLA_LEGACY_CARS else None)
     # Tesla-only curve speed controller: caps v_cruise and contributes a look-ahead
     # brake candidate. Non-Tesla and non-legacy cars stay inactive.
-    self.curve_speed = TeslaCurveSpeedController(CP)
+    self.tesla_curve_speed = TeslaCurveSpeedController(CP)
 
     self.output_v_target = 0.
     self.output_a_target = 0.
@@ -84,7 +84,7 @@ class LongitudinalPlannerSP:
 
     # Tesla curve speed: only lowers the cruise candidate; the brake is a separate
     # candidate appended by the base planner.
-    v_cruise = self.curve_speed.update(sm, v_ego, v_cruise, reset_state=reset_state)
+    v_cruise = self.tesla_curve_speed.update(sm, v_ego, v_cruise, reset_state=reset_state)
 
     targets = {
       LongitudinalPlanSource.cruise: (v_cruise, a_ego),

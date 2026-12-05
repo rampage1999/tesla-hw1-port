@@ -136,8 +136,8 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
                   (self.a_cruise, LongitudinalPlanSource.cruise, cruise_should_stop),
                   (output_a_target_e2e, LongitudinalPlanSource.e2e, output_should_stop_e2e)]
     # Tesla curve brake: an extra min() candidate that can only add braking.
-    if self.curve_speed.available and self.curve_speed.a_brake < 0.0:
-      candidates.append((self.curve_speed.a_brake, LongitudinalPlanSource.curveSpeed, False))
+    if self.tesla_curve_speed.available and self.tesla_curve_speed.a_brake < 0.0:
+      candidates.append((self.tesla_curve_speed.a_brake, LongitudinalPlanSource.curveSpeed, False))
 
     a_curve = self._update_curve_brake(sm, v_ego, reset_state, long_control_off)
     if a_curve < 0.0:
