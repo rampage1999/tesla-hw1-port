@@ -82,13 +82,16 @@ def main() -> None:
       g.altitude = 0.0
       g.speed = speed_kph / 3.6
       g.bearingDeg = heading_deg
-      g.horizontalAccuracy = max(accuracy or 0.0, 0.0)
+      # gps_fuser rejects samples with speedAccuracy <= 0 or accuracy <= 0, so give
+      # it plausible errors: MCU accuracy is usually present, else fall back to HDOP.
+      g.horizontalAccuracy = accuracy if accuracy and accuracy > 0 else max(max(hdop, 0.1) * 2.5, 2.0)
       g.unixTimestampMillis = int(time.time() * 1000)
       g.source = log.GpsLocationData.SensorSource.car
       g.vNED = [0.0, 0.0, 0.0]
       g.verticalAccuracy = 0.0
-      g.bearingAccuracyDeg = 0.0
-      g.speedAccuracy = 0.0
+      # 0 disables heading fusion (needs 0 < bearingAccuracyDeg < 10)
+      g.bearingAccuracyDeg = 5.0
+      g.speedAccuracy = 1.0
       g.hasFix = True
       g.satelliteCount = 0
       pm.send('gpsLocation', msg)
