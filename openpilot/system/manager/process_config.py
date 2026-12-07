@@ -62,8 +62,14 @@ def lat_maneuver(started: bool, params: Params, CP: car.CarParams) -> bool:
 def not_long_maneuver(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started and not params.get_bool("LongitudinalManeuverMode")
 
+def tesla_gps(started: bool, params: Params, CP: car.CarParams) -> bool:
+  # comma four has no ublox and this unit's Quectel GNSS (qcomgpsd) is dead; the
+  # car broadcasts its own fix on chassis CAN (MCU_locationStatus).
+  return started and CP is not None and CP.brand == 'tesla' and not ublox_available()
+
+
 def qcomgps(started: bool, params: Params, CP: car.CarParams) -> bool:
-  return started and not ublox_available()
+  return started and not ublox_available() and not (CP is not None and CP.brand == 'tesla')
 
 def always_run(started: bool, params: Params, CP: car.CarParams) -> bool:
   return True
@@ -152,6 +158,7 @@ procs = [
   PythonProcess("deleter", "openpilot.system.loggerd.deleter", always_run),
   PythonProcess("dmonitoringd", "openpilot.selfdrive.monitoring.dmonitoringd", driverview, enabled=(WEBCAM or not PC)),
   PythonProcess("qcomgpsd", "openpilot.system.qcomgpsd.qcomgpsd", qcomgps, enabled=COMMA_HARDWARE),
+  PythonProcess("teslagpsd", "openpilot.system.teslagpsd.teslagpsd", tesla_gps, enabled=COMMA_HARDWARE),
   PythonProcess("pandad", "openpilot.selfdrive.pandad.pandad", always_run),
   PythonProcess("paramsd", "openpilot.selfdrive.locationd.paramsd", only_onroad),
   PythonProcess("lagd", "openpilot.selfdrive.locationd.lagd", only_onroad),
