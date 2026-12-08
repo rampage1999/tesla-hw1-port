@@ -12,8 +12,8 @@ plannerd/selfdrived/gps_fuser subscribe to when UbloxAvailable is false).
 """
 import time
 
-import cereal.messaging as messaging
-from cereal import log
+import openpilot.cereal.messaging as messaging
+from openpilot.cereal import log
 from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
 
