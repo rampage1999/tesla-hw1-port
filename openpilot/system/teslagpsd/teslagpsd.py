@@ -47,11 +47,12 @@ def decode_speed(dat) -> tuple[float, float, float]:
 
 def main() -> None:
   pm = messaging.PubMaster(['gpsLocation'])
-  sm = messaging.SubMaster(['can'])
+  sm = messaging.SubMaster(['can', 'carState'])
   rk = Ratekeeper(2, print_delay_threshold=None)
 
   lat = lon = accuracy = None
   speed_kph = heading_deg = hdop = 0.0
+  speed_mps = None
   last_send = 0.0
   last_fix = 0.0
 
@@ -67,6 +68,15 @@ def main() -> None:
       except Exception:
         cloudlog.exception('teslagpsd decode failed')
 
+    # SubMaster['can'] only exposes the NEWEST can message per update, so 760 is
+    # missed most cycles while the car is streaming; take speed from carState
+    # (100 Hz, always current) and keep 760 only for heading.
+    try:
+      if sm.updated.get('carState'):
+        speed_mps = max(float(sm['carState'].vEgo), 0.0)
+    except Exception:
+      cloudlog.exception('teslagpsd carState read failed')
+
     now = time.monotonic()
     # the car stops broadcasting MCU_locationStatus when it sleeps; do not keep
     # publishing a stale position
@@ -80,7 +90,7 @@ def main() -> None:
       g.latitude = lat
       g.longitude = lon
       g.altitude = 0.0
-      g.speed = speed_kph / 3.6
+      g.speed = speed_mps if speed_mps is not None else speed_kph / 3.6
       g.bearingDeg = heading_deg
       # gps_fuser rejects samples with speedAccuracy <= 0 or accuracy <= 0, so give
       # it plausible errors: MCU accuracy is usually present, else fall back to HDOP.
