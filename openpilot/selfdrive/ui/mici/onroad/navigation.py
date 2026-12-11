@@ -1,10 +1,11 @@
+import itertools
 import numpy as np
 import raylib_nb as rl
 
 from msgq.visionipc import VisionIpcClient
 from openpilot.cereal.visionipc import VisionStreamType
 from openpilot.common.constants import CV
-from openpilot.selfdrive.navigation.helpers import latest_gps_source
+from openpilot.selfdrive.navigation.helpers import latest_position
 from openpilot.selfdrive.navigation.renderer import EGO, ROUTE_INTENSITY, SIZE
 from openpilot.selfdrive.ui.onroad.cameraview import CONNECTION_RETRY_INTERVAL
 from openpilot.selfdrive.ui.ui_state import ui_state
@@ -69,7 +70,7 @@ class NavigationPanel(Widget):
   def _draw_status(self, rect):
     """What the map is waiting on, in place of the map."""
     statuses = (
-      ('GPS fix', latest_gps_source(ui_state.sm) is not None),
+      ('GPS fix', latest_position(ui_state.sm) is not None),
       ('Route', self.routing),
       ('Map frames', self.map_ready),
     )
@@ -90,7 +91,7 @@ class NavigationPanel(Widget):
       else:
         shape = [(-flip*9, 14), (-flip*9, -4), (-flip*2, -9), (flip*9, -9), (flip*3, -15), (flip*9, -9), (flip*3, -3)]
       points = [rl.Vector2(x + 31 + 1.4*px, y + 30 + 1.4*py) for px, py in shape]
-      for a, b in zip(points[:-1], points[1:], strict=True):
+      for a, b in itertools.pairwise(points):
         rl.draw_line_ex(a, b, 7, self._accent)
       for point in points:
         rl.draw_circle_v(point, 3.5, self._accent)

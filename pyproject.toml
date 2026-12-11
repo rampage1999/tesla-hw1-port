@@ -41,6 +41,9 @@ dependencies = [
   # joystickd
   "inputs",
 
+  # pitstop
+  "aiohttp",
+
   # sunnypilot
   "pyzmq",  # sunnypilot/system/statsd, sunnypilot/sunnylink/statsd
 
@@ -133,15 +136,19 @@ lint.select = [
   "B904", "B905",
   "PLC0207",
   "TRY203", "TRY400", "TRY401", # try/excepts
-  "RUF006", "RUF008", "RUF009", "RUF061", "RUF064", "RUF100", "RUF102", "RUF103", "RUF104",
+  "RUF",
   "TID251",
-  "PLE", "PLR1704",
+  "PLE", "PLW", "PLR1704", "PLR1722",
+  "PGH", "T10", "EXE", "LOG",
+  "S113",  # requests without a timeout can hang forever
 ]
 lint.ignore = [
   "E741",
   "E402",
   "B027",
   "UP007",  # this doesn't play nice with raylib atm
+  "RUF001", "RUF005", "RUF010", "RUF012", "RUF015", "RUF046",
+  "PLW0108", "PLW0603", "PLW1510", "PLW1641", "PLW2901",
 ]
 line-length = 160
 exclude = [
@@ -151,6 +158,10 @@ exclude = [
   "generated",
 ]
 lint.flake8-implicit-str-concat.allow-multiline = false
+
+[tool.ruff.lint.per-file-ignores]
+# pitstop: small local file reads and short git calls in its handlers, and wall clock times shown to the user
+"openpilot/pitstop/**" = ["ASYNC221", "ASYNC230", "ASYNC240", "TID251"]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "time.time".msg = "Use time.monotonic. time.time can skip due to its reference clock, you probably want a monotonic clock"

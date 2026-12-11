@@ -1,15 +1,24 @@
 import time
 
-from openpilot.common.hardware.usb import CHESTNUT_USB_PRODUCT, is_chestnut_usb_id
+from openpilot.common.hardware.usb import (CHESTNUT_PCIE_READY, CHESTNUT_POWERED_VOLTAGE, CHESTNUT_SLOW_USB_MBPS,
+                                            CHESTNUT_USB_PRODUCT, is_chestnut_usb_id)
 from openpilot.common.version import get_build_metadata, CHESTNUT_BRANCHES
 from openpilot.selfdrive.modeld.helpers import MODELS_DIR, chestnut_compiled
+from openpilot.sunnypilot.models.helpers import ACTIVE_BUNDLE_KEYS, get_active_source
 
 
 CHESTNUT_RELEASE_BRANCHES = ("nightly-chestnut", "nightly-chestnut-dev")
-CHESTNUT_POWERED_VOLTAGE = 5000
 GPU_TEMP_LIMIT = 100.
 MEMORY_TEMP_LIMIT = 95.
 TEMP_HYSTERESIS = 5.
+
+
+def chestnut_bundle_active(params, model_active, model_loading, offroad) -> bool:
+  # a downloaded tinygrad bundle runs on the chestnut just like the default compiled model,
+  # so the offroad alerts shouldn't complain that the default file is missing
+  source = get_active_source(chestnut=True, chestnut_active=model_active, chestnut_loading=model_loading, offroad=offroad)
+  active_bundle = params.get(ACTIVE_BUNDLE_KEYS[source])
+  return active_bundle is not None and active_bundle.get("runner") == "tinygrad"
 
 
 class ChestnutStatus:
@@ -26,11 +35,12 @@ class ChestnutStatus:
     self.model_attempted = False
     self.model_failed = False
     self.overheated = False
+    self.overheated_exported = False
     self.usb_seen = False
     self.usb_failed = False
 
   def update(self, offroad: bool, branch: str, usb_state: list[dict], firmware_failed: bool,
-             model_loading: bool, model_active: bool | None, state, set_alert) -> None:
+             model_loading: bool, model_active: bool | None, state, set_alert, params) -> None:
     detected = [d for d in usb_state if is_chestnut_usb_id(d["vendorId"], d["productId"], include_bootloader=True)]
     devices = [d for d in detected if is_chestnut_usb_id(d["vendorId"], d["productId"])]
     firmware_ok = len(devices) == 1 and devices[0]["product"] == CHESTNUT_USB_PRODUCT
@@ -65,7 +75,7 @@ class ChestnutStatus:
       self.power_seen |= powered
 
     if not offroad and self.model_attempted and state is not None:
-      self.link_failures = self.link_failures + 1 if state.pcieLtssm != 0x78 else 0
+      self.link_failures = self.link_failures + 1 if state.pcieLtssm != CHESTNUT_PCIE_READY else 0
       self.pcie_failed |= self.link_failures >= 2 or power_lost
       self.power_lost |= power_lost
 
@@ -86,8 +96,9 @@ class ChestnutStatus:
 
     release = branch in CHESTNUT_RELEASE_BRANCHES
     missing = self.usb_failed or (offroad and release and time.monotonic() - self.started > 10. and len(detected) != 1)
-    slow_usb = offroad and len(devices) == 1 and devices[0]["speedMbps"] < 5000
-    big_model_available = (MODELS_DIR / 'big_driving_supercombo.onnx').is_file() or chestnut_compiled()
+    slow_usb = offroad and len(devices) == 1 and devices[0]["speedMbps"] < CHESTNUT_SLOW_USB_MBPS
+    bundle_active = chestnut_bundle_active(params, model_active, model_loading, offroad)
+    big_model_available = (MODELS_DIR / 'big_driving_supercombo.onnx').is_file() or chestnut_compiled() or bundle_active
     current_channel = get_build_metadata().channel
     chestnut_target = CHESTNUT_BRANCHES.get(current_channel)
     chestnut_needs_switch = len(devices) == 1 and not big_model_available and chestnut_target is not None
@@ -104,4 +115,8 @@ class ChestnutStatus:
     set_alert("Offroad_ChestnutPcieUnavailable", self.pcie_failed, pcie_alert)
     set_alert("Offroad_ChestnutModelError", self.model_failed and not (missing or self.pcie_failed))
     set_alert("Offroad_ChestnutUpdateFailed", offroad and firmware_failed)
+    # exports the hysteresis-aware latch to pitstop; on change only, this runs every hardwared loop
+    if self.overheated != self.overheated_exported:
+      params.put_bool("ChestnutOverheated", self.overheated)
+      self.overheated_exported = self.overheated
     self.offroad = offroad

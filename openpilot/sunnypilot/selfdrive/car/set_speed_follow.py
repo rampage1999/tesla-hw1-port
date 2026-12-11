@@ -14,10 +14,7 @@ junction: 80, 60, 80, 60 within 3 s) doesn't drag the set speed up and down.
 from openpilot.cereal import custom
 from opendbc.car.structs import car
 from openpilot.common.constants import CV
-try:
-  from openpilot.common.realtime import DT_CTRL
-except ImportError:  # host-only test runs don't have the device's setproctitle
-  DT_CTRL = 0.01
+from openpilot.common.realtime import DT_CTRL
 from openpilot.sunnypilot.selfdrive.car.intelligent_cruise_button_management.helpers import get_minimum_set_speed
 
 State = custom.IntelligentCruiseButtonManagement.IntelligentCruiseButtonManagementState

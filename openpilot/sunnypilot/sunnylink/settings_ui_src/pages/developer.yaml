@@ -59,6 +59,7 @@ sections:
   - key: ShowDebugInfo
     widget: toggle
     title: UI Debug Mode
+    description: Shows touches, FPS and mouse coordinates on the device. Takes effect the next time the UI starts.
 - id: test_maneuvers
   title: Test Maneuvers
   description: 'DANGER: enabling these maneuvers replaces normal driving behavior with deterministic test sequences. Each
@@ -86,18 +87,15 @@ sections:
   - key: LateralManeuverMode
     widget: toggle
     title: '[TEST] Lateral Maneuver Mode'
-    description: Replaces normal lateral control with a deterministic test sequence. NOT for road use.
+    description: "WARNING: Replaces normal steering with a scripted test sequence once engaged, and it won't steer to follow the road. Only use it in a closed area with nothing nearby, and turn it off afterwards. Turning this on turns off the other test modes."
     enablement:
-    - $ref: '#/macros/not_engaged'
-    - type: capability
-      field: torque_allowed
-      equals: true
+    - $ref: '#/macros/offroad'
   - key: LongitudinalManeuverMode
     widget: toggle
     title: '[TEST] Longitudinal Maneuver Mode'
-    description: Replaces normal longitudinal control with a deterministic test sequence. NOT for road use.
+    description: "WARNING: Replaces normal gas and brake control with a scripted test sequence once engaged, and it won't react to traffic. Only use it in a closed area with nothing nearby, and turn it off afterwards. Turning this on turns off the other test modes."
     enablement:
-    - $ref: '#/macros/not_engaged'
+    - $ref: '#/macros/offroad'
     - $ref: '#/macros/longitudinal'
 - id: advanced_services
   title: Advanced Settings
@@ -126,17 +124,9 @@ sections:
   - key: QuickBootToggle
     widget: toggle
     title: Quickboot Mode
+    description: "WARNING: Skips the compile step at boot. After an update or any code change the device can run stale binaries, or fail to start, until this is turned off. Only use it on a checkout that's already built. Requires updates to be disabled. Takes effect at the next boot."
     visibility:
-    - type: not
-      condition:
-        type: any
-        conditions:
-        - type: capability
-          field: is_sp_release
-          equals: true
-        - type: capability
-          field: is_development
-          equals: true
+    - $ref: '#/macros/release_branches_hide'
     enablement:
     - type: param
       key: DisableUpdates
