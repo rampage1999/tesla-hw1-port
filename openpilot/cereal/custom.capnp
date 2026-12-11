@@ -453,6 +453,16 @@ struct BackupManagerSP @0xf98d843bfd7004a3 {
 
 struct CarStateSP @0xb86e6369214c01c8 {
   speedLimit @0 :Float32;
+
+  # the car's own GPS (Tesla HW1 MCU_locationStatus), for navigation without a modem
+  carGpsValid @1 :Bool;
+  carGpsLatitude @2 :Float64;
+  carGpsLongitude @3 :Float64;
+  carGpsBearing @4 :Float32;  # deg, negative if unknown
+  carGpsAccuracy @5 :Float32;  # m
+
+  # the car's own follow distance setting, 1 (closest) to 7 (farthest), 0 if unknown
+  accFollowDistance @6 :UInt8;
 }
 
 struct LiveMapDataSP @0xf416ec09499d9d19 {
