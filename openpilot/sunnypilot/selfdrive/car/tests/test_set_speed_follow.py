@@ -3,7 +3,10 @@ from types import SimpleNamespace
 
 from openpilot.cereal import custom
 from opendbc.car.structs import car
-from openpilot.common.realtime import DT_CTRL
+try:
+  from openpilot.common.realtime import DT_CTRL
+except ImportError:  # host-only test runs don't have the device's fcntl/setproctitle
+  DT_CTRL = 0.01
 from openpilot.sunnypilot.selfdrive.car.set_speed_follow import STABLE_TIME, SetSpeedFollower
 
 State = custom.IntelligentCruiseButtonManagement.IntelligentCruiseButtonManagementState
