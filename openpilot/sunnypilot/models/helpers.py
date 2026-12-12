@@ -65,6 +65,10 @@ def _bundle_artifacts(bundle: custom.ModelManagerSP.ModelBundle) -> list[tuple[s
   return artifacts
 
 
+# Public alias: upstream/pitstop consumers import the non-underscore name
+bundle_artifacts = _bundle_artifacts
+
+
 def _bundle_is_valid_locally(bundle: custom.ModelManagerSP.ModelBundle) -> bool:
   model_root = Paths.model_root()
   return all(_verify_file(os.path.join(model_root, file_name), expected_hash)

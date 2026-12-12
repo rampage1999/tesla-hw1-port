@@ -1638,7 +1638,12 @@
             {
               "key": "OffroadMode",
               "widget": "toggle",
-              "title": "Force Offroad Mode"
+              "title": "Force Offroad Mode",
+              "enablement": [
+                {
+                  "type": "not_engaged"
+                }
+              ]
             },
             {
               "key": "DeviceBootMode",
@@ -1918,6 +1923,9 @@
               "description": "Replaces normal lateral control with a deterministic test sequence. NOT for road use.",
               "enablement": [
                 {
+                  "type": "offroad_only"
+                },
+                {
                   "type": "not_engaged"
                 },
                 {
@@ -1933,6 +1941,9 @@
               "title": "[TEST] Longitudinal Maneuver Mode",
               "description": "Replaces normal longitudinal control with a deterministic test sequence. NOT for road use.",
               "enablement": [
+                {
+                  "type": "offroad_only"
+                },
                 {
                   "type": "not_engaged"
                 },
