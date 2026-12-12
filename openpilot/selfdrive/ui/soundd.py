@@ -104,7 +104,7 @@ class Soundd(QuietMode):
 
     # Load all sounds
     for sound in sound_list:
-      filename, _, _ = sound_list[sound]
+      filename, play_count, _ = sound_list[sound]
 
       with wave.open(BASEDIR + "/openpilot/selfdrive/assets/sounds/" + filename, 'r') as wavefile:
         assert wavefile.getnchannels() == 1
