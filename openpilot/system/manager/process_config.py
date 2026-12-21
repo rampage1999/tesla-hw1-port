@@ -64,8 +64,8 @@ def not_long_maneuver(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started and not params.get_bool("LongitudinalManeuverMode")
 
 def tesla_gps(started: bool, params: Params, CP: car.CarParams) -> bool:
-  # comma four has no ublox and this unit's Quectel GNSS (qcomgpsd) is dead; the
-  # car broadcasts its own fix on chassis CAN (MCU_locationStatus).
+  # comma four has no ublox and this unit's Quectel GNSS gives no fix; the car
+  # broadcasts its own fix on chassis CAN 984 (MCU_locationStatus) at 2 Hz.
   return started and CP is not None and CP.brand == 'tesla' and not ublox_available()
 
 
