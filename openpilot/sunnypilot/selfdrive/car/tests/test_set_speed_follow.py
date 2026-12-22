@@ -8,6 +8,7 @@ try:
 except ImportError:  # host-only test runs don't have the device's fcntl/setproctitle
   DT_CTRL = 0.01
 from openpilot.sunnypilot.selfdrive.car.set_speed_follow import STABLE_TIME, SetSpeedFollower
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Mode
 
 State = custom.IntelligentCruiseButtonManagement.IntelligentCruiseButtonManagementState
 Send = custom.IntelligentCruiseButtonManagement.SendButtonState
@@ -23,9 +24,19 @@ def lp(limit_kph, valid=True):
   return SimpleNamespace(speedLimit=SimpleNamespace(resolver=SimpleNamespace(speedLimitValid=valid, speedLimitFinal=limit_kph / 3.6)))
 
 
+class FakeParams:
+  def __init__(self, mode):
+    self.mode = mode
+
+  def get(self, key, return_default=False):
+    assert key == "SpeedLimitMode"
+    return int(self.mode)
+
+
 class TestSetSpeedFollower(unittest.TestCase):
   def setUp(self):
     self.f = SetSpeedFollower(True)
+    self.f.read_params(FakeParams(Mode.assist))
 
   def step(self, set_kph, limit_kph, frames=int(STABLE_TIME / DT_CTRL) + 1, **kwargs):
     # by default long enough for the limit to count as stable
@@ -34,17 +45,55 @@ class TestSetSpeedFollower(unittest.TestCase):
       self.f.update(cs(set_kph, **kwargs), lp(limit_kph, valid), True)
     return self.f.cruise_button
 
+  def chimes(self, set_kph, limit_kph, frames=int(STABLE_TIME / DT_CTRL) + 1, **kwargs):
+    n = 0
+    for _ in range(frames):
+      self.f.update(cs(set_kph, **kwargs), lp(limit_kph), True)
+      n += self.f.announce
+    return n
+
+  def test_one_chime_per_new_limit(self):
+    self.assertEqual(1, self.chimes(50, 80))
+    self.assertEqual(0, self.chimes(55, 80))  # still pressing towards the same limit
+    self.assertEqual(0, self.chimes(80, 80))  # reached
+    self.assertEqual(1, self.chimes(80, 60))  # the next limit
+    self.assertEqual(0, self.chimes(60, 60))
+
+  def test_no_chime_for_the_driver(self):
+    self.chimes(80, 80)
+    self.assertEqual(0, self.chimes(70, 80, frames=1, buttons=[ButtonType.decelCruise]))
+    self.assertEqual(0, self.chimes(70, 80))  # paused by the driver: nothing moves
+    self.assertEqual(0, self.chimes(80, 80))
+
+  def test_accelerator_does_not_chime_twice(self):
+    self.assertEqual(1, self.chimes(50, 80))
+    self.assertEqual(0, self.chimes(60, 80, gas=True))
+    self.assertEqual(0, self.chimes(60, 80))  # resumes the same target
+
+  def test_chimes_again_after_cruise_off(self):
+    self.assertEqual(1, self.chimes(50, 80))
+    self.assertEqual(0, self.chimes(0, 80, enabled=False))
+    self.assertEqual(1, self.chimes(50, 80))
+
+  def test_no_chime_outside_assist(self):
+    self.f.read_params(FakeParams(Mode.information))
+    self.assertEqual(0, self.chimes(50, 80))
+
   def test_flickering_limit_is_ignored(self):
     self.assertEqual(Send.none, self.step(80, 80))
-    for limit in (60, 80, 60, 80):  # each held 1 s, like the junction in drive 00001317
-      self.assertEqual(Send.none, self.step(80, limit, frames=int(1.0 / DT_CTRL)))
-    self.assertEqual(Send.none, self.step(80, 60, frames=int(1.9 / DT_CTRL)))
-    self.assertEqual(Send.decrease, self.step(80, 60, frames=int(0.2 / DT_CTRL)))  # held 2 s now
+    for limit in (60, 80, 60, 80):  # one bad 20 Hz reading each time
+      self.assertEqual(Send.none, self.step(80, limit, frames=5))
+    self.assertEqual(Send.none, self.step(80, 60, frames=5))
+    self.assertEqual(Send.decrease, self.step(80, 60, frames=6))  # held STABLE_TIME now
+
+  def test_new_limit_is_followed_within_100_ms(self):
+    self.assertEqual(Send.none, self.step(80, 80))
+    self.assertEqual(Send.decrease, self.step(80, 60, frames=11))
 
   def test_flicker_does_not_end_a_manual_override(self):
     self.step(80, 80)
     self.step(70, 80, frames=1, buttons=[ButtonType.decelCruise])
-    self.assertEqual(Send.none, self.step(70, 60, frames=int(1.0 / DT_CTRL)))
+    self.assertEqual(Send.none, self.step(70, 60, frames=5))
     self.assertEqual(Send.none, self.step(70, 80))
 
   def test_follows_up_and_down(self):
@@ -71,6 +120,15 @@ class TestSetSpeedFollower(unittest.TestCase):
       with self.subTest(**kwargs):
         self.assertEqual(Send.none, self.step(50, 80, **kwargs))
         self.assertEqual(State.inactive, self.f.state)
+
+  def test_only_in_assist_mode(self):
+    for mode in (Mode.off, Mode.information, Mode.warning):
+      with self.subTest(mode=mode):
+        self.f.read_params(FakeParams(mode))
+        self.assertEqual(Send.none, self.step(50, 80))
+        self.assertEqual(State.inactive, self.f.state)
+    self.f.read_params(FakeParams(Mode.assist))
+    self.assertEqual(Send.increase, self.step(50, 80))
 
   def test_disabled(self):
     f = SetSpeedFollower(False)

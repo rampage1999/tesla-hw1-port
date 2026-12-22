@@ -10,7 +10,6 @@ function fmtSize(bytes) {
 
 /* ---------- Navigation ---------- */
 let currentPage = 'dashboard';
-let autoRefreshTimer = null;
 let _webVersion = null;
 
 function toggleNavMenu() {
@@ -26,7 +25,6 @@ function navigateTo(page) {
   currentPage = page;
   localStorage.setItem('pitstop_last_page', page);
   loadPage(page);
-  restartAutoRefresh();
 }
 
 document.querySelectorAll('.nav-btn[data-page]').forEach(btn => {
@@ -50,6 +48,7 @@ function loadPage(name, force) {
   if (name !== 'dashboard') stopDashboardPoll();
   if (name !== 'models') { stopModelsProgressPoll(); stopModelsStatusPoll(); }
   if (name !== 'cockpit') stopCockpitPoll();
+  if (name !== 'vehicle') stopVehiclePoll();
   if (name !== 'maps') stopMapProgressPoll();
   if (name !== 'navigate') stopNavPoll();
   if (name === 'dashboard') loadDashboard();
@@ -103,53 +102,6 @@ function refreshNow() {
   btn.classList.add('spinning');
   setTimeout(() => btn.classList.remove('spinning'), 600);
   loadPage(currentPage, true);
-}
-
-function setAutoRefresh(seconds) {
-  if (seconds === 'custom') {
-    const current = localStorage.getItem('pitstop_refresh_v2');
-    const curVal = current && current !== '0' ? parseFloat(current) : 5;
-    showNumberModal({
-      title: 'Custom Refresh Interval',
-      value: curVal,
-      min: 0.5,
-      max: 300,
-      step: 0.5,
-      suffix: 's',
-      onSave: (v) => {
-        const sel = document.getElementById('refresh-interval-select');
-        if (sel) ensureSelectOption(sel, String(v));
-        setAutoRefresh(String(v));
-      }
-    });
-    return;
-  }
-  clearInterval(autoRefreshTimer);
-  autoRefreshTimer = null;
-  const s = parseFloat(seconds);
-  localStorage.setItem('pitstop_refresh_v2', s);
-  if (s > 0) {
-    autoRefreshTimer = setInterval(() => {
-      if (currentPage === 'settings' && Object.keys(pendingChanges).length > 0) return;
-      loadPage(currentPage);
-    }, s * 1000);
-  }
-}
-
-function ensureSelectOption(sel, value) {
-  for (let i = 0; i < sel.options.length; i++) {
-    if (sel.options[i].value === value) { sel.value = value; return; }
-  }
-  const opt = document.createElement('option');
-  opt.value = value;
-  opt.textContent = value + 's';
-  sel.appendChild(opt);
-  sel.value = value;
-}
-
-function restartAutoRefresh() {
-  const sel = document.getElementById('refresh-interval-select');
-  if (sel) setAutoRefresh(sel.value);
 }
 
 function adjFont(delta) {
@@ -376,7 +328,10 @@ function fmtUpdateStatus(u) {
   let detail = '';
   if (u?.state === 'ready' || u?.state === 'fetch_available') detail = u.description;
   else if (u?.state === 'failed') detail = u.last_exception || `${u.failed_count} failed attempt(s)`;
-  else if (u?.state === 'up_to_date' && u?.last_update_time) detail = `checked ${new Date(u.last_update_time).toLocaleString()}`;
+  else if (u?.state === 'up_to_date' && u?.last_update_time) {
+    const ago = Math.max(0, Math.round((Date.now() - new Date(u.last_update_time).getTime()) / 1000));
+    detail = isFinite(ago) ? `checked ${fmtDuration(ago)} ago` : '';
+  }
   const checkBtn = `<button class="btn btn-sm" style="margin-left:0.4rem" onclick="checkForUpdate(this)" ${busy ? 'disabled' : ''}>Check</button>`;
   return `<span class="badge-ign ${s.cls}">${s.label}</span>` +
     (detail ? ` <span style="font-size:0.7rem;color:var(--text-dim)">${escHtml(detail)}</span>` : '') +
