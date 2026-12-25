@@ -17,6 +17,7 @@ RUNNER_DIR = os.environ.get("CI_RUNNER_DIR", "/data/actions-runner")
 DISABLE_FILE = "disabled"   # touch RUNNER_DIR/disabled to keep a configured runner off
 LOG_FILE = "ci_runner.log"
 LOG_MAX_BYTES = 5 << 20
+RETRY_S = 300.
 STOP_GRACE_S = 2.0          # the manager sends SIGKILL 5 s after SIGINT, so finish well before that
 
 
@@ -125,21 +126,22 @@ def main() -> int:
   signal.signal(signal.SIGINT, on_signal)
   signal.signal(signal.SIGTERM, on_signal)
 
-  log = _open_log()
-  log.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} starting runner\n")
-  proc = subprocess.Popen(["./run.sh"], cwd=RUNNER_DIR, env=env, stdout=log, stderr=subprocess.STDOUT,
-                          stdin=subprocess.DEVNULL, start_new_session=True)
-  while True:
-    ret = proc.poll()
-    if ret is not None:
-      log.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} runner exited with {ret}\n")
-      stop_everything(None)
-      time.sleep(300)  # the manager restarts this process; don't spin on a broken setup (expired registration, no network)
-      return ret
-    if not runner_configured():  # removed or disabled while running
-      stop_everything(proc)
-      return 0
-    time.sleep(1)
+  # the manager doesn't restart a process that exits, so start the runner again from here
+  while runner_configured():
+    with _open_log() as log:
+      log.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} starting runner\n")
+      proc = subprocess.Popen(["./run.sh"], cwd=RUNNER_DIR, env=env, stdout=log, stderr=subprocess.STDOUT,
+                              stdin=subprocess.DEVNULL, start_new_session=True)
+      while proc.poll() is None and runner_configured():
+        time.sleep(1)
+      if proc.poll() is not None:
+        log.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} runner exited with {proc.returncode}\n")
+    stop_everything(proc)
+    # don't spin on a broken setup (expired registration, no network)
+    retry_at = time.monotonic() + RETRY_S
+    while time.monotonic() < retry_at and runner_configured():
+      time.sleep(1)
+  return 0
 
 
 if __name__ == "__main__":

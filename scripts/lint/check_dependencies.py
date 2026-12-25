@@ -18,16 +18,16 @@ def main() -> int:
   size = sum(path.stat().st_size for path in Path(sys.prefix).rglob("*") if not path.is_symlink() and path.is_file())
 
   """
-    This test prevents our depency footprint from growing.
+    This test prevents our dependency footprint from growing.
     These values are *not* intended to be increased, and we
     expect to strictly drive these down over time.
   """
   failed = False
   for name, value, limit in (
-    # fork: +1 direct and +7 total for aiohttp and its dependencies, the PitStop web server
+    # fork: +1 direct, +7 total and about 13 MiB for aiohttp and its dependencies, the PitStop web server
     ("Direct dependencies (all extras)", direct, 40),
     ("Total dependencies", len(packages), 92),
-    ("Venv size (MiB)", size / 1024**2, 570),
+    ("Venv size (MiB)", size / 1024**2, 585),
   ):
     print(f"{name}: {value:g} (limit: {limit})")
     failed |= value > limit

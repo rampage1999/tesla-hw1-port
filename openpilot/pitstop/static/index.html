@@ -134,6 +134,14 @@
         </div>
         <div class="vh-ready" id="vh-ready"></div>
 
+        <div id="vh-body-section" style="display:none">
+          <div class="vh-section-head">
+            <h2>From the car</h2>
+            <span class="vh-live" id="vh-body-live"></span>
+          </div>
+          <div class="vh-caps vhb-grid" id="vh-body"></div>
+        </div>
+
         <div class="vh-section-head"><h2>Capabilities</h2></div>
         <div class="vh-caps" id="vh-caps"></div>
 
@@ -186,87 +194,75 @@
       </div>
     </div>
 
-    <div id="page-navigate" class="page">
-      <h1>Navigate</h1>
-      <p class="page-desc">Choose a destination and openpilot routes to it, the same as comma connect's navigation</p>
-      <div id="nav-notice"></div>
-      <div class="nav-layout">
-        <div class="nav-side">
-          <div class="card nav-current" id="nav-current"><div class="card-body">Loading...</div></div>
-          <div class="nav-search-row">
-            <div class="search-wrap search-wrap--full">
-              <input type="text" id="nav-search" placeholder="Search a place, or paste coordinates or a map link" enterkeyhint="search"
-                     onkeydown="if(event.key==='Enter')navSearch()">
-              <button class="search-clear" onclick="navClearSearch()" title="Clear search">&#10005;</button>
-            </div>
-            <button class="btn btn-primary" onclick="navSearch()">Search</button>
-          </div>
-          <div id="nav-results"></div>
-          <div class="nav-quick" id="nav-quick"></div>
-          <div class="nav-list-section">
-            <h3>Favorites</h3>
-            <div id="nav-favorites"></div>
-          </div>
-          <div class="nav-list-section">
-            <h3>Recent <button class="btn btn-sm nav-h3-btn" id="nav-recents-clear" onclick="navClearRecents()">Clear</button></h3>
-            <div id="nav-recents"></div>
-          </div>
-          <div class="card nav-routing">
-            <h3>Routing: <span id="nav-routing-name">…</span></h3>
-            <p id="nav-routing-desc"></p>
-            <div class="nav-token-saved" id="nav-token-saved"></div>
-            <div class="nav-search-row">
-              <div class="search-wrap search-wrap--full">
-                <input type="password" id="nav-token" placeholder="Mapbox access token (pk.…)" autocomplete="off" spellcheck="false">
+    <div id="page-navigate" class="page nv-page">
+      <div class="nv" id="nv">
+        <div class="nv-map" id="nav-map"></div>
+        <div class="nv-map-msg" id="nv-map-msg" hidden></div>
+        <div class="nv-map-loading" id="nv-map-loading" hidden><span class="nv-spin"></span>Loading map…</div>
+        <div class="nv-top">
+          <button class="nv-pill" id="nv-tesla-pill" onclick="nvOpen('settings')">Tesla</button>
+          <div class="nv-top-gap"></div>
+          <button class="nv-fab" id="nv-recenter" onclick="nvRecenter()" aria-label="Show the car" title="Show the car">&#10148;</button>
+        </div>
+        <section class="nv-panel" id="nv-panel" data-snap="mid" aria-label="Navigation">
+          <div class="nv-grip" id="nv-grip" role="button" tabindex="0" aria-label="Resize the panel"><span></span></div>
+          <div class="nv-scroll" id="nv-scroll">
+            <div id="nv-notice"></div>
+            <div class="nv-view" id="nv-view-home">
+              <div id="nv-trip"></div>
+              <div id="nv-car"></div>
+              <div class="nv-search">
+                <span class="nv-search-icon" aria-hidden="true">&#9906;</span>
+                <input type="search" id="nav-search" placeholder="Street, coordinates or a map link" enterkeyhint="search" autocomplete="off"
+                       oninput="nvSearchSoon()" onkeydown="if(event.key==='Enter')nvSearch(false)">
+                <button class="nv-search-clear" id="nv-search-clear" onclick="nvClearSearch()" aria-label="Clear the search" hidden>&#10005;</button>
               </div>
+              <div id="nv-results"></div>
+              <div id="nv-places"></div>
             </div>
-            <div class="nav-token-actions">
-              <button class="btn btn-sm" onclick="navTestToken()">Test</button>
-              <button class="btn btn-sm btn-primary" onclick="navSaveToken()">Save</button>
-              <button class="btn btn-sm btn-danger" id="nav-token-remove" onclick="navRemoveToken()">Remove</button>
-              <a class="nav-token-help" href="https://account.mapbox.com/access-tokens/" target="_blank" rel="noopener">Get a token</a>
-            </div>
-            <div class="nav-token-result" id="nav-token-result"></div>
+            <div class="nv-view" id="nv-view-place" hidden></div>
+            <div class="nv-view" id="nv-view-settings" hidden></div>
           </div>
-        </div>
-        <div class="nav-map-wrap">
-          <div id="nav-map"></div>
-          <div id="nav-map-fallback" class="nav-map-fallback">Loading map…</div>
-        </div>
+        </section>
       </div>
     </div>
 
     <div id="page-cockpit" class="page">
-      <div class="ck-head">
-        <h1>Cockpit</h1>
-        <span class="ck-chip" id="ck-status">—</span>
-        <span class="ck-chip ck-chip-clock" id="ck-clock">--:--:--</span>
-      </div>
+      <h1 class="ck-title">Cockpit</h1>
 
       <section class="ck-bezel">
         <i class="ck-screw tl"></i><i class="ck-screw tr"></i><i class="ck-screw bl"></i><i class="ck-screw br"></i>
-        <div class="ck-eicas" id="ck-eicas"><span class="ck-eicas-msg">NO MESSAGES</span></div>
+        <div class="ck-top">
+          <span class="ck-chip" id="ck-status">--</span>
+          <span class="ck-chip ck-chip-clock" id="ck-clock">--:--:--</span>
+          <span class="ck-chip" id="ck-top-dist">--</span>
+          <span class="ck-chip ck-chip-eng" id="ck-top-eng">--</span>
+          <span class="ck-chip" id="ck-top-dis">--</span>
+          <div class="ck-eicas" id="ck-eicas"><span class="ck-eicas-msg">NO MESSAGES</span></div>
+          <span class="ck-chip ck-chip-info" id="ck-gear">GEAR --</span>
+          <span class="ck-chip ck-chip-info" id="ck-sla">LIMIT --</span>
+        </div>
         <div class="ck-instruments">
-          <figure class="ck-inst"><canvas id="ck-i-speed"></canvas><figcaption>SPEED</figcaption></figure>
-          <figure class="ck-inst"><canvas id="ck-i-steer"></canvas><figcaption>STEERING</figcaption></figure>
-          <figure class="ck-inst"><canvas id="ck-i-g"></canvas><figcaption>G-METER</figcaption></figure>
-          <figure class="ck-inst"><canvas id="ck-i-lead"></canvas><figcaption>TRAFFIC</figcaption></figure>
+          <figure class="ck-inst"><canvas id="ck-i-speed" role="img" aria-label="Speed"></canvas></figure>
+          <figure class="ck-inst"><canvas id="ck-i-steer" role="img" aria-label="Steering"></canvas></figure>
+          <figure class="ck-inst ck-inst-wide"><canvas id="ck-i-lead" role="img" aria-label="Traffic"></canvas></figure>
         </div>
         <div class="ck-annunciators" id="ck-ann"></div>
       </section>
 
-      <section class="ck-summary" id="ck-summary"></section>
-
       <section class="ck-charts-wrap">
         <div class="ck-charts-bar">
-          <span class="ck-charts-title" id="ck-charts-title">Current drive</span>
+          <div class="ck-seg ck-tabs" id="ck-chart-tabs"></div>
           <div class="ck-seg" id="ck-window">
             <button data-w="60">1 min</button><button data-w="300" class="on">5 min</button>
             <button data-w="900">15 min</button><button data-w="0">Drive</button>
           </div>
         </div>
-        <div id="ck-charts"></div>
+        <div class="ck-chart-head"><span class="ck-charts-title" id="ck-charts-title">Current drive</span><span id="ck-chart-legend"></span></div>
+        <canvas id="ck-chart" class="ck-chart-canvas"></canvas>
       </section>
+
+      <section class="ck-summary" id="ck-summary"></section>
 
       <h2 class="ck-systems-title">Systems</h2>
       <div class="cards">
@@ -334,33 +330,35 @@
     </div>
 
     <div id="page-models" class="page">
-      <h1>Model Manager</h1>
+      <h1>Driving models</h1>
 
       <div id="models-offroad-banner"></div>
-      <div class="model-slots" id="model-slots"></div>
-      <div id="models-chestnut-banner"></div>
+      <p class="mdl-driver" id="model-driver"></p>
+      <div class="model-slots" id="model-slots" role="tablist" aria-label="Model size"></div>
 
       <div class="model-download-progress hidden" id="model-dl-progress">
-        <h3>Downloading: <span id="dl-bundle-name">...</span></h3>
+        <h3><span id="dl-title">Downloading</span>: <span id="dl-bundle-name">...</span></h3>
         <div id="dl-progress-items"></div>
+        <p class="dl-note" id="dl-note"></p>
         <div class="dl-actions">
-          <button class="btn btn-danger btn-sm" onclick="cancelDownload()">Cancel</button>
+          <button class="btn btn-primary hidden" id="dl-retry-btn" onclick="retryDownload()">Try again</button>
+          <button class="btn btn-danger" id="dl-cancel-btn" onclick="cancelDownload()">Cancel</button>
         </div>
       </div>
 
-      <div class="model-toolbar">
-        <button class="btn btn-sm" onclick="refreshModelList()">Refresh</button>
-        <button class="btn btn-sm" id="model-use-default-btn" onclick="selectDefaultModel()">Use Default</button>
-        <button class="btn btn-sm btn-danger" id="model-clear-cache-btn" onclick="clearModelCache()">Clear Cache</button>
-        <span id="model-cache-size"></span>
-      </div>
-
+      <div class="mdl-bar" id="model-bar"></div>
       <div class="search-wrap search-wrap--full">
         <input type="text" id="model-search" placeholder="Search models…" oninput="filterModels()">
         <button class="search-clear" id="model-search-clear" onclick="clearModelSearch()" title="Clear search">&#10005;</button>
       </div>
+      <div class="mdl-active" id="model-active-filters"></div>
 
       <div id="model-list"></div>
+
+      <div class="model-toolbar">
+        <button class="btn" onclick="refreshModelList()">Refresh list</button>
+        <button class="btn btn-danger" id="model-clear-cache-btn" onclick="clearModelCache()">Delete unused downloads</button>
+      </div>
     </div>
 
     <div id="page-params" class="page">
@@ -428,11 +426,13 @@
   <script src="js/settings.js"></script>
   <script src="js/models.js"></script>
   <script src="js/vehicle.js"></script>
+  <script src="js/vehicle_body.js"></script>
   <script src="js/maps.js"></script>
   <script src="js/params.js"></script>
   <script src="js/backup.js"></script>
   <script src="js/logs.js"></script>
   <script src="js/theme.js"></script>
+  <script src="js/nav_map.js"></script>
   <script src="js/navigate.js"></script>
   <script src="js/egg.js"></script>
   <script src="js/main.js"></script>

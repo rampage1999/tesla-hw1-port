@@ -12,7 +12,9 @@ from opendbc.car.hyundai.values import CAR as HYUNDAI_CAR, UNSUPPORTED_LONGITUDI
 from opendbc.car.subaru.values import CAR as SUBARU_CAR, SubaruFlags
 from opendbc.car.toyota.values import CAR as TOYOTA_CAR, ToyotaFlags
 from opendbc.sunnypilot.car.interfaces import has_bsm
-from opendbc.car.tesla.values import LEGACY_CARS
+from opendbc.car.tesla.values import CAR as TESLA_CAR, LEGACY_CARS
+
+HW1_CARS = (TESLA_CAR.TESLA_MODEL_S_HW1, TESLA_CAR.TESLA_MODEL_X_HW1)
 from opendbc.sunnypilot.car.tesla.values import TeslaFlagsSP
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
@@ -48,6 +50,7 @@ CAPABILITY_FIELDS = (
   "device_type",
   "subaru_has_sng",
   "hyundai_alpha_long_available",
+  "toyota_enhanced_bsm_available",
   "toyota_tss2",
   "custom_model_active",
 )
@@ -75,6 +78,7 @@ CAPABILITY_LABELS: dict[str, str] = {
   "device_type": "Device type",
   "subaru_has_sng": "Subaru Stop-and-Go available",
   "hyundai_alpha_long_available": "Hyundai Alpha Longitudinal available",
+  "toyota_enhanced_bsm_available": "Toyota Enhanced BSM available",
   "toyota_tss2": "Toyota TSS2 platform",
   "custom_model_active": "Non-Default model selected",
 }
@@ -96,6 +100,7 @@ CAR_CAPABILITY_FIELDS = (
   "subaru_has_sng",
   "hyundai_alpha_long_available",
   "toyota_tss2",
+  "toyota_enhanced_bsm_available",
 )
 
 # Explicit defaults for non-boolean capability fields
@@ -145,11 +150,14 @@ def _resolve_brand_capabilities(caps: dict, bundle_platform: str, CP) -> None:
   elif brand == "toyota":
     if bundle_platform:
       try:
-        caps["toyota_tss2"] = bool(TOYOTA_CAR[bundle_platform].config.flags & ToyotaFlags.TSS2)
+        flags = TOYOTA_CAR[bundle_platform].config.flags
+        caps["toyota_tss2"] = bool(flags & ToyotaFlags.TSS2)
+        caps["toyota_enhanced_bsm_available"] = not bool(flags & ToyotaFlags.SECOC)
       except KeyError:
         cloudlog.exception(f"capabilities: unknown toyota platform {bundle_platform!r}")
     elif CP is not None:
       caps["toyota_tss2"] = bool(CP.flags & ToyotaFlags.TSS2)
+      caps["toyota_enhanced_bsm_available"] = not bool(CP.flags & ToyotaFlags.SECOC)
 
 
 def generate_capabilities(params: Params | None = None) -> dict:
@@ -199,8 +207,10 @@ def generate_capabilities(params: Params | None = None) -> dict:
       # CP.lateralTuning.which() returns the tuning class (pid / torque / indi)
       # which is a separate concept and is not interchangeable.
       caps["steer_control_type"] = str(CP.steerControlType)
-      # the legacy (HW1/2/3 Model S/X) steering message ignores the coop steering control type
-      caps["tesla_coop_steering_available"] = CP.brand == "tesla" and CP.carFingerprint not in LEGACY_CARS
+      # the legacy (HW1/2/3 Model S/X) steering message ignores the coop steering control type; on HW1 the setting
+      # turns the soft engage and the give-back on a firm push on and off instead
+      caps["tesla_coop_steering_available"] = CP.brand == "tesla" and (CP.carFingerprint not in LEGACY_CARS or
+                                                                         CP.carFingerprint in HW1_CARS)
       caps["torque_allowed"] = CP.steerControlType == car.CarParams.SteerControlType.torque
       if not caps["brand"] and CP.brand:
         caps["brand"] = str(CP.brand)

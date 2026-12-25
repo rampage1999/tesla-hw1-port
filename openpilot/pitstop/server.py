@@ -12,16 +12,21 @@ from openpilot.selfdrive.controls.lib.can_api.handler import CanApiHandler
 from .handlers import HandlerMixin
 from .subscribers import SubscriberMixin
 from .drive_recorder import DriveRecorder
+from .car_body import CarBodyCache
 from .models import ModelMixin
 from .osm import OsmMixin
 from .navigation import NavigationMixin
+from .tesla import TeslaMixin
+from .map_view import MapMixin
 from .diagnostics import DiagnosticMixin
 from .logs import LogMixin
 from .utils import UtilMixin
 from .cameras import CameraMixin
 from .live import LiveMixin
-from .connman import HotspotMixin, apply_hotspot_rules, hotspot_enabled, start_dns, stop_dns
-from .constants import HOST, PORT, EXTERNAL_PORT, PITSTOP_DATA_DIR
+from .hotspot import restore_hotspot_gateway
+from .onroad_warning import onroad_warning_middleware
+from .fathership import HotspotMixin, apply_hotspot_rules, hotspot_enabled, start_dns, stop_dns
+from .constants import HOST, PORT, EXTERNAL_PORT, PITSTOP_DATA_DIR, LEAFLET_DIR
 
 logger = logging.getLogger("pitstop")
 
@@ -58,8 +63,8 @@ async def access_log_middleware(request, handler):
     return web.json_response({"error": f"{type(e).__name__}: {e}"[:300], "path": request.path}, status=500)
 
 
-class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, NavigationMixin, DiagnosticMixin, LogMixin, UtilMixin, HotspotMixin,
-                    CameraMixin, LiveMixin):
+class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, NavigationMixin, TeslaMixin, MapMixin, DiagnosticMixin, LogMixin, UtilMixin,
+                    HotspotMixin, CameraMixin, LiveMixin):
 
   def __init__(self):
     self.params = Params()
@@ -77,6 +82,7 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
     self._cockpit_live = None
     self._drive_snapshot = None
     self._drive_recorder = DriveRecorder()
+    self._car_body = CarBodyCache(os.path.join(PITSTOP_DATA_DIR, "car_body.json"))
     self._cameras = {}
     self._is_engaged = False
     self._setting_gates = None
@@ -92,6 +98,8 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
       os.remove(test_file)
     except Exception as e:
       raise SystemExit(f"ERROR: {PITSTOP_DATA_DIR} can't be created or written: {e}") from e
+    self.tesla_setup()
+    self.map_setup()
     for target in (
       self._model_manager_loop,
       self._device_state_loop,
@@ -99,12 +107,16 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
       self._diag_loop,
       self._gps_location_loop,
       self._nav_loop,
+      self._tesla_loop,
+      self._map_prebuild_loop,
+      self._map_route_loop,
     ):
       threading.Thread(target=target, daemon=True).start()
 
   def build_app(self):
     app = web.Application()
     app.middlewares.append(access_log_middleware)
+    app.middlewares.append(onroad_warning_middleware(self.params))
     self.live_setup(app)  # /api/ws, and any change made here wakes the live pages
 
     # System
@@ -207,7 +219,20 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
     app.router.add_delete("/api/nav/favorites", self.handle_nav_favorites)
     app.router.add_delete("/api/nav/recents", self.handle_nav_clear_recents)
     app.router.add_post("/api/nav/token", self.handle_nav_token)
+    app.router.add_post("/api/nav/routing", self.handle_nav_routing)
     app.router.add_post("/api/nav/token/test", self.handle_nav_token_test)
+
+    # Tesla link (send to the car, follow the car's destination)
+    app.router.add_get("/api/tesla/status", self.handle_tesla_status)
+    app.router.add_post("/api/tesla/link", self.handle_tesla_link)
+    app.router.add_delete("/api/tesla/link", self.handle_tesla_link)
+    app.router.add_get("/api/tesla/cars", self.handle_tesla_cars)
+    app.router.add_post("/api/tesla/destination", self.handle_tesla_destination)
+    app.router.add_post("/api/tesla/import", self.handle_tesla_import)
+
+    # Map drawn from the offline road tiles
+    app.router.add_get("/api/map/coverage", self.handle_map_coverage)
+    app.router.add_get("/api/map/roads", self.handle_map_roads)
 
     # Vehicle
     app.router.add_get("/api/vehicle", self.handle_vehicle)
@@ -217,15 +242,18 @@ class PitStopServer(HandlerMixin, SubscriberMixin, ModelMixin, OsmMixin, Navigat
     app.router.add_get("/api/vehicle/fingerprint_diagnostics", self.handle_fingerprint_diagnostics)
     app.router.add_get("/api/vehicle/ignition_diagnostics", self.handle_ignition_diagnostics)
     app.router.add_get("/api/vehicle/overview", self.handle_vehicle_overview)
+    app.router.add_get("/api/vehicle/body", self.handle_vehicle_body)
 
     # OpenAPI / Swagger
     app.router.add_get("/openapi.json", self.handle_openapi)
     app.router.add_get("/docs", self.handle_docs)
 
-    # a Tesla on the hotspot checking for internet, see connman.py
+    # a Tesla on the hotspot checking for internet, see fathership.py
     app.router.add_get("/online/status.html", self.handle_online_status)
     app.on_startup.append(start_dns)
     app.on_cleanup.append(stop_dns)
+
+    app.router.add_static("/vendor/leaflet/", LEAFLET_DIR)
 
     # SPA catch-all (must be last)
     app.router.add_get("/{filename:.*}", self.handle_static)
@@ -244,18 +272,58 @@ def _setup_port_redirect():
       logger.warning(f"port {EXTERNAL_PORT} redirect ({chain[0]}) failed, exit {added.returncode}: {added.stderr.strip()}")
 
 
+RETRY_FIRST_S = 10
+RETRY_MAX_S = 300
+
+
+def _optional_step(name, fn, *args) -> None:
+  """A startup step PitStop can live without: log it, don't let it keep the server down."""
+  try:
+    fn(*args)
+  except Exception:
+    logger.exception(f"{name} failed at startup, going on without it")
+
+
+def serve_forever(make_app, run=web.run_app, sleep=time.sleep) -> None:
+  """Run the server; if it fails, wait and try again instead of exiting, since the manager never starts it twice.
+  Each new error is logged once, a repeat of the same one only counts, and the wait grows up to RETRY_MAX_S."""
+  delay, last_error, repeats = RETRY_FIRST_S, None, 0
+  while True:
+    try:
+      run(make_app(), host=HOST, port=PORT, print=lambda *a: None)
+      return  # a clean stop (the manager's SIGINT)
+    except Exception as e:
+      error = f"{type(e).__name__}: {e}"
+      if error != last_error:
+        logger.exception(f"PitStop failed, trying again in {delay} s")
+        last_error, repeats = error, 0
+      else:
+        repeats += 1
+        if repeats in (10, 100):
+          logger.exception(f"PitStop still failing ({repeats} times in a row): {error}")
+    sleep(delay)
+    delay = min(delay * 2, RETRY_MAX_S)
+
+
 def main():
   logger.setLevel(logging.INFO)
   handler = logging.FileHandler("/tmp/pitstop.log")
   handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s:%(name)s:%(message)s", datefmt="%Y-%m-%d %H:%M:%S"))
   logger.addHandler(handler)
 
-  _setup_port_redirect()
-  server = PitStopServer()
-  apply_hotspot_rules(hotspot_enabled(server.params))
-  app = server.build_app()
-  logger.info(f"PitStop starting on {HOST}:{PORT} (accessible at :{EXTERNAL_PORT})")
-  web.run_app(app, host=HOST, port=PORT, print=lambda *a: None)
+  _optional_step("port 80 redirect", _setup_port_redirect)
+  server = None
+
+  def make_app():
+    nonlocal server
+    if server is None:
+      server = srv = PitStopServer()
+      _optional_step("hotspot gateway", restore_hotspot_gateway, srv.params)
+      _optional_step("hotspot rules", lambda: apply_hotspot_rules(hotspot_enabled(srv.params)))
+    logger.info(f"PitStop starting on {HOST}:{PORT} (accessible at :{EXTERNAL_PORT})")
+    return server.build_app()
+
+  serve_forever(make_app)
 
 
 if __name__ == "__main__":

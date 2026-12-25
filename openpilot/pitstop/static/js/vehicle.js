@@ -49,6 +49,7 @@ async function loadVehicle() {
   await refreshVehicleOverview();
   loadFingerprintDiagnostics();
   loadIgnitionDiagnostics();
+  loadVehicleBody();
   liveWatch('vh:overview', '/api/vehicle/overview', 1500, (v, st) => {
     if (st !== 200 || !v) return;
     vehicleOverview = v;
@@ -457,7 +458,7 @@ async function doSelectVehicle(platformName) {
     closeVehicleSelector();
     loadVehicle();
   } catch (e) {
-    toast(`Failed to select vehicle: ${e.message}`, 'error');
+    if (!e.cancelled) toast(`Failed to select vehicle: ${e.message}`, 'error');
   }
 }
 
@@ -474,6 +475,6 @@ async function doRemoveVehicleSelection() {
     toast('Vehicle selection removed', 'success');
     loadVehicle();
   } catch (e) {
-    toast(`Failed to remove: ${e.message}`, 'error');
+    if (!e.cancelled) toast(`Failed to remove: ${e.message}`, 'error');
   }
 }

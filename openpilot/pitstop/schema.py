@@ -307,16 +307,17 @@ def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -
                                                 "deviceState.chestnutPresent - the same VID/PID-only signal the " +
                                                 "model manager daemon itself uses), chestnutHardwareState/-Label/" +
                                                 "-Available when relevant (chestnutAvailable mirrors the same " +
-                                                "CHESTNUT_USABLE_STATES gate used for per-bundle selectability), " +
-                                                "and staticProvisioning (outcome of the post-update default-model " +
-                                                "self-heal, if any)"}},
+                                                "CHESTNUT_USABLE_STATES gate used for per-bundle selectability)"}},
         }
       },
       "/api/models/{name}": {
         "delete": {
           "tags": ["models"],
           "summary": "Delete a cached model bundle's files",
-          "parameters": [{"name": "name", "in": "path", "required": True, "schema": {"type": "string"}}],
+          "parameters": [{"name": "name", "in": "path", "required": True, "schema": {"type": "string"}},
+                         {"name": "source", "in": "query", "schema": {"type": "string", "enum": ["qcom", "chestnut"]}},
+                         {"name": "ref", "in": "query", "schema": {"type": "string"},
+                          "description": "Bundle ref; send it when known, names are not unique"}],
           "responses": {"200": {"description": "OK"}, "404": {"description": "Bundle not found"},
                         "409": {"description": "Refused: offroad required, or this bundle is the currently active model"}},
         }
@@ -495,7 +496,7 @@ def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -
           )),
           "requestBody": {"content": {"application/json": {"schema": {"type": "object", "properties": {
             "active": {"type": "boolean"}, "password": {"type": "string", "minLength": 8, "maxLength": 63},
-            "gateway": {"type": "string", "example": "100.65.0.1"}, "tesla_online": {"type": "boolean"}}}}}},
+            "gateway": {"type": "string", "example": "100.100.0.1"}, "tesla_online": {"type": "boolean"}}}}}},
           "responses": {"200": {"description": "The hotspot, with pending = starting, stopping, restarting or null"},
                         "400": {"description": "Bad value"}, "409": {"description": "Onroad"}},
         },
@@ -536,7 +537,7 @@ def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -
                "responses": {"200": {"description": "Destination set"}, "400": {"description": "Invalid coordinates"}}},
       "delete": {"tags": ["navigation"], "summary": "Stop navigating", "responses": {"200": {"description": "Destination cleared"}}},
     },
-    "/api/nav/search": {"get": {"tags": ["navigation"], "summary": "Search places (OpenStreetMap), or parse coordinates / a map link",
+    "/api/nav/search": {"get": {"tags": ["navigation"], "summary": "Search offline map streets (online=1: OpenStreetMap), or parse coordinates / a map link",
                                 "parameters": [{"name": "q", "in": "query", "required": True, "schema": {"type": "string"}}],
                                 "responses": {"200": {"description": "Results"}, "503": {"description": "Search unavailable"}}}},
   })
@@ -576,7 +577,16 @@ def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -
     ("delete", "/api/nav/favorites", "navigation", "Remove a favorite place"),
     ("delete", "/api/nav/recents", "navigation", "Clear recent destinations"),
     ("post", "/api/nav/token", "navigation", "Save the Mapbox token"),
+    ("post", "/api/nav/routing", "navigation", "Choose who routes: auto, mapbox, comma, osm or offline"),
     ("post", "/api/nav/token/test", "navigation", "Test a Mapbox token"),
+    ("get", "/api/tesla/status", "navigation", "Tesla link: account, car, the car's trip, send progress"),
+    ("post", "/api/tesla/link", "navigation", "Tesla sign in (action start, finish, token), choose a car (select), settings"),
+    ("delete", "/api/tesla/link", "navigation", "Sign out of Tesla and forget the tokens"),
+    ("get", "/api/tesla/cars", "navigation", "Cars on the linked Tesla account"),
+    ("post", "/api/tesla/destination", "navigation", "Send a place to the car's navigation (wakes it unless wake is false)"),
+    ("post", "/api/tesla/import", "navigation", "Navigate to the destination set on the car, once"),
+    ("get", "/api/map/coverage", "maps", "Downloaded map squares and their versions; with lat/lon, whether it is covered and its country"),
+    ("get", "/api/map/roads", "maps", "Roads of one map square (tile=<lat>_<lon>, level=0..2), gzipped"),
     ("get", "/api/vehicle", "vehicle", "Detected car and the selected platform"),
     ("get", "/api/vehicle/platforms", "vehicle", "Selectable car platforms"),
     ("post", "/api/vehicle/select", "vehicle", "Force a car platform"),
@@ -586,6 +596,7 @@ def generate_openapi_schema(host: str = "localhost", port: int = 80, dbc=None) -
     ("get", "/api/settings/values", "settings", "Settings values (stored or default), keys=a,b,c"),
     ("get", "/api/settings/defaults", "settings", "Settings defaults (off for a toggle without one), keys=a,b,c"),
     ("get", "/api/vehicle/overview", "vehicle", "The car, its capabilities and live drive-side checks"),
+    ("get", "/api/vehicle/body", "vehicle", "Readouts from the car (climate, pedals, brake, sensors, ride height, GPS) and Auto Height"),
   ]
   for method, path, tag, summary in brief:
     schema["paths"].setdefault(path, {})[method] = {"tags": [tag], "summary": summary, "responses": {"200": {"description": "OK"}}}

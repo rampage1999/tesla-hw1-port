@@ -121,12 +121,14 @@ def initialize_params(params) -> list[dict[str, Any]]:
     "TeslaCoopSteering",
     "TeslaMadsScreenButton",
     "TeslaSetSpeedFollowsLimit",
+    "TeslaAutoHeight",
   ])
 
   # toyota
   keys.extend([
     "ToyotaEnforceStockLongitudinal",
     "ToyotaStopAndGoHack",
+    "ToyotaEnhancedBsm",
     "ToyotaTSS2Smooth",
   ])
 

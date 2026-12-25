@@ -16,6 +16,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"AthenadUploadQueue", {PERSISTENT, JSON}},
     {"AthenadRecentlyViewedRoutes", {PERSISTENT, STRING}},
     {"BootCount", {PERSISTENT, INT}},
+    {"BridgeEnabled", {PERSISTENT | BACKUP, BOOL}},
     {"CalibrationParams", {PERSISTENT, BYTES}},
     {"CameraDebugExpGain", {CLEAR_ON_MANAGER_START, STRING}},
     {"CameraDebugExpTime", {CLEAR_ON_MANAGER_START, STRING}},
@@ -149,6 +150,9 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"InitialCruiseSpeedKph", {PERSISTENT, INT, "40"}},
     {"NavDestination", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, JSON}},
     {"NavMapboxToken", {PERSISTENT, STRING}},  // a user's own Mapbox token for routing, used over comma's
+    {"NavRouteOverride", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, JSON}},  // a route made on the device (PitStop), see navd
+    {"NavRouteRequest", {CLEAR_ON_MANAGER_START | CLEAR_ON_OFFROAD_TRANSITION, JSON}},  // navd asking PitStop for a new route made on the device
+    {"NavRouting", {PERSISTENT, STRING, "auto"}},  // who routes: auto, mapbox, comma, osm or offline (PitStop, on the offline maps)
     {"NavigationEnabled", {PERSISTENT, BOOL, "0"}},
     {"Offroad_ChestnutModelError", {CLEAR_ON_MANAGER_START, JSON}},
     {"Offroad_Pairing", {CLEAR_ON_MANAGER_START, JSON}},
@@ -156,6 +160,11 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"PairingEmail", {PERSISTENT, STRING}},
     {"PairingProvider", {PERSISTENT, STRING}},
     {"Version", {PERSISTENT, STRING}},
+
+    // pitstop params
+    {"PitStopEnabled", {PERSISTENT | BACKUP, BOOL}},
+    {"HotspotTeslaOnline", {PERSISTENT | BACKUP, BOOL, "1"}},
+    {"HotspotGateway", {PERSISTENT | BACKUP, STRING}},
 
     // --- sunnypilot params --- //
     {"ApiCache_DriveStats", {PERSISTENT, JSON}},
@@ -181,9 +190,6 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"EnableGithubRunner", {PERSISTENT | BACKUP, BOOL}},
     {"GreenLightAlert", {PERSISTENT | BACKUP, BOOL, "0"}},
 
-    // pitstop params
-    {"PitStopEnabled", {PERSISTENT | BACKUP, BOOL}},
-    {"HotspotTeslaOnline", {PERSISTENT | BACKUP, BOOL, "1"}},
     {"HasAcceptedTermsSP", {PERSISTENT, STRING, "0"}},
     {"HideVEgoUI", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"IntelligentCruiseButtonManagement", {PERSISTENT | BACKUP , BOOL}},
@@ -254,9 +260,13 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"HyundaiLongitudinalTuning", {PERSISTENT | BACKUP, INT, "0"}},
     {"SubaruStopAndGo", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"SubaruStopAndGoManualParkingBrake", {PERSISTENT | BACKUP, BOOL, "0"}},
-    {"TeslaCoopSteering", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"TeslaCoopSteering", {PERSISTENT | BACKUP, BOOL, "1"}},
     {"TeslaMadsScreenButton", {PERSISTENT | BACKUP, INT, "0"}},
     {"TeslaSetSpeedFollowsLimit", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"TeslaAutoHeight", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"TeslaAutoHeightPark", {PERSISTENT | BACKUP, INT, "1"}},
+    {"TeslaAutoHeightDrive", {PERSISTENT | BACKUP, INT, "2"}},
+    {"ToyotaEnhancedBsm", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"ToyotaEnforceStockLongitudinal", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"ToyotaStopAndGoHack", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"ToyotaTSS2Smooth", {PERSISTENT | BACKUP, BOOL, "0"}},

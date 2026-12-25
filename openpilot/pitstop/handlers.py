@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -17,12 +18,11 @@ from openpilot.common.hardware.usb import (CHESTNUT_SLOW_USB_MBPS, CHESTNUT_USAB
                                             get_chestnut_hardware_state, get_usb_state, is_chestnut_usb_id)
 from openpilot.common.params import ParamKeyFlag, ParamKeyType, UnknownKeyName
 from openpilot.common.version import get_build_metadata
-from openpilot.selfdrive.modeld.helpers import chestnut_compiled
 from openpilot.system.hardware.chestnut.status import GPU_TEMP_LIMIT, MEMORY_TEMP_LIMIT, TEMP_HYSTERESIS
 from openpilot.sunnypilot.sunnylink.capabilities import generate_capabilities
 from . import health
-from .connman import PARAM_KEY as HOTSPOT_TESLA_KEY, apply_hotspot_rules, hotspot_enabled
-from .hotspot import (get_hotspot, hotspot_active, in_background, restart_hotspot, set_hotspot_active, set_hotspot_gateway,
+from .fathership import PARAM_KEY as HOTSPOT_TESLA_KEY, apply_hotspot_rules, hotspot_enabled
+from .hotspot import (GATEWAY_KEY as HOTSPOT_GATEWAY_KEY, get_hotspot, hotspot_active, in_background, restart_hotspot, set_hotspot_active, set_hotspot_gateway,
                       set_hotspot_password)
 from .extra_settings import get_wifi_metered, pitstop_schema, set_wifi_metered
 from .setting_gates import QUICKBOOT_KEY, collect_setting_gates, debug_modes_to_clear, write_block_reason
@@ -32,6 +32,7 @@ from opendbc.car.structs import car
 
 from .constants import STATIC_DIR, PITSTOP_DATA_DIR, BACKUP_DIR_NAME, EXTERNAL_PORT, PREBUILT_PATH
 from .logs import LogMixin
+from .models import chestnut_has_model
 from .utils import UtilMixin
 
 logger = logging.getLogger("pitstop")
@@ -64,6 +65,18 @@ SwaggerUIBundle({
 def mask_secret(value: str) -> str:
   """First and last character only, so the full password never leaves the device."""
   return "*" * len(value) if len(value) <= 2 else value[0] + "*" * (len(value) - 2) + value[-1]
+
+# how the manager starts PitStop (system/manager/process.py launcher)
+RESTART_ARGS = [sys.executable, "-c", "from openpilot.system.manager.process import launcher; launcher('openpilot.pitstop.server', 'pitstop')"]
+
+
+def restart_in_place() -> None:
+  """Start PitStop over in the same process: the manager starts each process once and never again after it exits,
+  so an exit would leave PitStop down until a reboot. Same PID, so the manager still sees it running."""
+  time.sleep(0.5)  # let the reply leave first
+  logging.shutdown()
+  os.execv(sys.executable, RESTART_ARGS)
+
 
 class HandlerMixin(LogMixin, UtilMixin):
 
@@ -232,7 +245,9 @@ class HandlerMixin(LogMixin, UtilMixin):
     if "password" in body:
       await loop.run_in_executor(None, set_hotspot_password, body["password"])
     if "gateway" in body:
-      await loop.run_in_executor(None, set_hotspot_gateway, body["gateway"].strip())
+      gateway = body["gateway"].strip()
+      await loop.run_in_executor(None, set_hotspot_gateway, gateway)
+      self.params.put(HOTSPOT_GATEWAY_KEY, gateway)
     if "tesla_online" in body:
       self._apply_setting_side_effects(HOTSPOT_TESLA_KEY, body["tesla_online"])
       self.params.put_bool(HOTSPOT_TESLA_KEY, body["tesla_online"])
@@ -533,7 +548,7 @@ class HandlerMixin(LogMixin, UtilMixin):
     except Exception:
       usb_state = []
     cs = self._chestnut_state
-    hw = get_chestnut_hardware_state(usb_state, cs, chestnut_compiled(), self.params.get_bool("ChestnutActive"))
+    hw = get_chestnut_hardware_state(usb_state, cs, chestnut_has_model(self.params), self.params.get_bool("ChestnutActive"))
 
     chestnut = None
     chestnut_usb = self._chestnut_usb_state(usb_state)
@@ -1068,7 +1083,7 @@ class HandlerMixin(LogMixin, UtilMixin):
 
   async def handle_pitstop_restart(self, request):
     logger.info("[SYSTEM] PitStop restart requested")
-    threading.Thread(target=lambda: (time.sleep(0.5), os._exit(0))).start()
+    threading.Thread(target=restart_in_place, daemon=True).start()
     return web.json_response({"status": "restarting"})
 
   def _check_can_send_allowed(self) -> None:

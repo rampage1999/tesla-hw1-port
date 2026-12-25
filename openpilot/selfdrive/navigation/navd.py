@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import os
+import time
 
 import numpy as np
 import requests
@@ -18,6 +19,19 @@ MANEUVER_TRANSITION_THRESHOLD = 10
 REROUTE_COUNTER_MIN = 3
 ROUTE_RESEND_PERIOD = 10  # updates (seconds); a restarted mapsd gets the route within this
 RECOMPUTE_HOLD = 10  # updates (seconds) between route requests
+# a route made on the device (NavRouteOverride: PitStop's turns for the Tesla's own route) is used while it ends at
+# the destination and the car is on it; off it, navd routes online as usual
+OVERRIDE_END_DISTANCE = 200
+OVERRIDE_NEAR_DISTANCE = 50
+OVERRIDE_CHECK_PERIOD = 5  # updates (seconds) between looks for a new one
+# routes made on the device come from PitStop: navd asks with NavRouteRequest and waits for NavRouteOverride.
+# For the Tesla's own route (off it: a detour, a car park) the car reroutes by itself and PitStop fetches its new one;
+# with the "offline" routing choice PitStop routes on the offline maps. Online routing only after this many tries.
+DEVICE_ROUTE_TRIES = 3
+DEVICE_ROUTE_WAIT = 15  # updates (seconds) to wait for each answer
+# NavRouting picks who routes: auto (a saved Mapbox token, else comma, else OpenStreetMap), mapbox, comma, osm, or
+# offline (PitStop, from the offline maps, with OpenStreetMap online when it finds nothing)
+ROUTING_CHOICES = ("auto", "mapbox", "comma", "osm", "offline")
 
 
 def set_banner(instruction, banners, distance_to_maneuver):
@@ -50,12 +64,13 @@ class RouteEngine:
 
     self.recompute_hold = 0
     self.reroute_counter = 0
+    self.override_version = None
+    self.device_route_tries = 0
 
     self.mapbox_token = os.environ.get("MAPBOX_TOKEN") or self.params.get("NavMapboxToken") or None
-    self.api = Api(self.params.get("DongleId")) if self.mapbox_token is None else None
-    self.mapbox_host = "https://api.mapbox.com" if self.mapbox_token is not None else API_HOST.rstrip('/') + '/v1/nav'
+    self.api = Api(self.params.get("DongleId"))
     # comma's routing is a comma prime feature; without it (a 403) route with OpenStreetMap instead
-    self.use_osrm = False
+    self.comma_refused = False
 
   def update(self):
     self.sm.update(0)
@@ -89,28 +104,51 @@ class RouteEngine:
       return
 
     self.recompute_hold -= 1
+    if self.sm.frame % OVERRIDE_CHECK_PERIOD == 0 and self.override_changed():
+      self.recompute_hold = 0
+      self.step_idx = None
+    if new_destination != self.nav_destination:
+      self.device_route_tries = 0
     if (self.should_recompute() or new_destination != self.nav_destination) and self.recompute_hold <= 0:
       self.recompute_hold = RECOMPUTE_HOLD
       self.calculate_route(new_destination)
       self.reroute_counter = 0
 
+  def routing(self) -> str:
+    """Who routes the next request: mapbox, comma or osm, from the NavRouting choice."""
+    choice = self.params.get("NavRouting") or "auto"
+    if choice not in ROUTING_CHOICES:
+      choice = "auto"
+    if choice in ("osm", "offline"):
+      return choice
+    if choice in ("auto", "mapbox") and self.mapbox_token:
+      return "mapbox"
+    return "osm" if self.comma_refused else "comma"
+
   def calculate_route(self, destination):
     assert self.last_position is not None
     cloudlog.warning(f"Calculating route {self.last_position} -> {destination}")
     self.nav_destination = destination
+    if self.use_override(destination):
+      self.device_route_tries = 0
+      return
+    if self.wait_for_device_route(destination):
+      return
 
     lang = self.params.get('LanguageSetting')
     if lang is not None:
       lang = lang.replace('main_', '')
 
     coords_str = ';'.join(f'{lon},{lat}' for lon, lat in (self.last_position, destination))
+    routing = self.routing()
+    if routing == "offline":  # nothing from the device: online after all
+      routing = "osm"
     try:
-      if self.use_osrm:
+      if routing == "osm":
         resp = requests.get(f"{OSRM_HOST}/route/v1/driving/{coords_str}", params=osrm_params(self.last_bearing), timeout=10)
       else:
-        token = self.mapbox_token
-        if self.api is not None:
-          token = self.api.get_token()
+        token = self.mapbox_token if routing == "mapbox" else self.api.get_token()
+        host = "https://api.mapbox.com" if routing == "mapbox" else API_HOST.rstrip('/') + '/v1/nav'
 
         params = {
           'access_token': token,
@@ -124,18 +162,18 @@ class RouteEngine:
         if self.last_bearing is not None:
           params['bearings'] = f"{(self.last_bearing + 360) % 360:.0f},90;"
 
-        url = self.mapbox_host + '/directions/v5/mapbox/driving-traffic/' + coords_str
+        url = host + '/directions/v5/mapbox/driving-traffic/' + coords_str
         resp = requests.get(url, params=params, timeout=10)
-        if resp.status_code == 403 and self.mapbox_token is None:
+        if resp.status_code == 403 and routing == "comma":
           cloudlog.warning("comma navigation is not available on this device, routing with OpenStreetMap")
-          self.use_osrm = True
+          self.comma_refused = True
           self.recompute_hold = 0
           return self.calculate_route(destination)
       if resp.status_code != 200:
         cloudlog.event("API request failed", status_code=resp.status_code, text=resp.text, error=True)
       resp.raise_for_status()
 
-      r = osrm_to_mapbox(resp.json()) if self.use_osrm else resp.json()
+      r = osrm_to_mapbox(resp.json()) if routing == "osm" else resp.json()
       if len(r['routes']):
         self.route = r['routes'][0]['legs'][0]['steps']
         self.route_geometry = [np.array(step['geometry']['coordinates'], dtype=np.float64).reshape((-1, 2)) for step in self.route]
@@ -147,6 +185,63 @@ class RouteEngine:
     except requests.exceptions.RequestException:
       cloudlog.exception("failed to get route")
       self.clear_route()
+
+  def override_changed(self) -> bool:
+    override = self.params.get("NavRouteOverride")
+    return (override.get("version") if isinstance(override, dict) else None) != self.override_version
+
+  def use_override(self, destination) -> bool:
+    override = self.params.get("NavRouteOverride")
+    self.override_version = override.get("version") if isinstance(override, dict) else None
+    if not override:
+      return False
+    try:
+      end = override["destination"]
+      if np.linalg.norm(local_meters((end["longitude"], end["latitude"]), destination)) > OVERRIDE_END_DISTANCE:
+        return False
+      r = osrm_to_mapbox(override)
+      steps = r["routes"][0]["legs"][0]["steps"]
+      geometry = [np.array(step["geometry"]["coordinates"], dtype=np.float64).reshape((-1, 2)) for step in steps]
+    except (KeyError, IndexError, TypeError, ValueError):
+      cloudlog.exception("navd.bad_route_override")
+      return False
+    # start at the step the car is on, it may be part way along
+    off = [along_path(g, self.last_position)[1] if len(g) > 1 else np.inf for g in geometry]
+    nearest = int(np.argmin(off))
+    if off[nearest] > OVERRIDE_NEAR_DISTANCE:
+      return False
+    cloudlog.warning(f"Using the route made on the device ({override.get('source', 'unknown')}), {len(steps)} steps")
+    self.route, self.route_geometry, self.step_idx = steps, geometry, nearest
+    return True
+
+  def wait_for_device_route(self, destination) -> bool:
+    """Ask PitStop for a route made on the device and wait for it: the car's new route when the destination came
+    with one and the car is off it, or a route on the offline maps with that routing choice."""
+    if self.device_route_tries >= DEVICE_ROUTE_TRIES:
+      return False
+    override = self.params.get("NavRouteOverride")
+    kind = None
+    if isinstance(override, dict) and override.get("source") == "tesla":
+      try:
+        end = override["destination"]
+        if np.linalg.norm(local_meters((end["longitude"], end["latitude"]), destination)) <= OVERRIDE_END_DISTANCE:
+          kind = "car"
+      except (KeyError, TypeError):
+        pass
+    if kind is None and self.routing() == "offline":
+      kind = "offline"
+    if kind is None:
+      return False
+    self.device_route_tries += 1
+    assert self.last_position is not None
+    self.params.put("NavRouteRequest", {
+      "time": time.monotonic(), "kind": kind, "try": self.device_route_tries,
+      "from": {"latitude": self.last_position[1], "longitude": self.last_position[0], "bearing": self.last_bearing},
+      "to": {"latitude": destination[1], "longitude": destination[0]},
+    })
+    self.recompute_hold = DEVICE_ROUTE_WAIT
+    cloudlog.warning(f"Asking PitStop for a {kind} route ({self.device_route_tries}/{DEVICE_ROUTE_TRIES})")
+    return True
 
   def send_instruction(self):
     msg = messaging.new_message('navInstruction', valid=True)
